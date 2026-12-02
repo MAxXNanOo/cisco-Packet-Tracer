@@ -1,0 +1,57 @@
+ขั้นตอนการตั้งค่า switch
+
+นี่คือขั้นตอนการทำงานเรียงตั้งแต่ แกะกล่อง ตั้งค่า ไปจนถึงเสียบสายและทดสอบระบบ สำหรับอุปกรณ์ทั้งหมดของคุณ (3560 จำนวน 2 ตัว, Switch ลูก 3 ตัว, Server 1 เครื่อง, Computer 9 เครื่อง) และตาราง VLAN ทั้ง 6 วงครับ
+กฎเหล็กสำคัญที่สุดคือ "ห้ามเสียบสายเชื่อมระหว่าง Switch ก่อนตั้งค่า PVST+ และ Trunk เสร็จ" เพื่อป้องกันลูปนรก (Broadcast Storm) ครับ
+
+เฟสที่ 1: เตรียมความพร้อมและตั้งค่าเบื้องต้น (ยังไม่เสียบสายแลนใดๆ)
+
+เสียบปลั๊กไฟให้ Switch ทั้ง 5 ตัว และใช้สาย Console ต่อจากโน้ตบุ๊กเข้าไปตั้งค่าทีละตัวตามลำดับนี้:
+1. ตั้งชื่อเครื่อง (Hostname) บน Switch ทั้ง 5 ตัว:
+	• ตั้งชื่อให้ไม่สับสน เช่น CORE-3560-1, CORE-3560-2, ACC-SW-1, ACC-SW-2, ACC-SW-3
+2. สร้าง VLAN ทั้ง 6 วง บน Switch ทุกตัว (ทั้ง 5 ตัว):
+	• สร้าง 10 (SALES), 20 (IT), 30 (ACCOUNTING), 40 (SERVER), 99 (MANAGEMENT), 999 (NATIVE-BLACKHOLE) ให้ชื่อและเลขตรงกันทุกตัว
+3. เปิด Rapid PVST+ และกำหนด Root Bridge:
+	• เปิด spanning-tree mode rapid-pvst บน Switch ทั้ง 5 ตัว
+	• บน CORE-3560-1: ตั้ง root primary สำหรับ VLAN 10, 30, 99 และ root secondary สำหรับ VLAN 20, 40
+	• บน CORE-3560-2: ตั้ง root primary สำหรับ VLAN 20, 40 และ root secondary สำหรับ VLAN 10, 30, 99
+4. ตั้งค่าพอร์ตเชื่อมระหว่าง Switch (EtherChannel & Trunk):
+	• บน CORE-3560-1 และ CORE-3560-2:
+		• จับคู่พอร์ตที่เชื่อมหากันทำ Port-Channel (LACP) และตั้งเป็น trunk + native vlan 999
+		• ตั้งพอร์ตที่เตรียมไว้เชื่อมลงหา Switch ลูกทั้ง 3 ตัว เป็น trunk + native vlan 999
+	• บน ACC-SW-1, 2, 3:
+		• ตั้งพอร์ตที่เตรียมไว้เชื่อมขึ้นหา 3560 ทั้ง 2 ตัว เป็น trunk + native vlan 999
+5. ตั้งค่า IP Management (VLAN 99) บน Switch ทั้ง 5 ตัว:
+	• สร้าง interface vlan 99 และใส่ IP ให้ Switch ทุกตัว (เช่น .11, .12 บน 3560 และ .21, .22, .23 บน Switch ลูก) รวมถึงใส่ ip default-gateway บน Switch ลูกทั้ง 3 ตัว
+6. ตั้งค่า Inter-VLAN Routing และ HSRP บน CORE-3560-1 และ CORE-3560-2:
+	• พิมพ์ ip routing บน 3560 ทั้งสองตัว
+	• สร้าง interface vlan 10, 20, 30, 40, 99 ใส่ IP จริงของแต่ละตัว และตั้งค่า HSRP (standby) ให้ตรงกับฝั่งที่เป็น Root Bridge
+
+เฟสที่ 2: เสียบสายเชื่อมระหว่าง Switch (Core & Access)
+
+เมื่อตั้งค่าเฟสที่ 1 เสร็จครบทั้ง 5 ตัวแล้ว ให้เริ่มเสียบสายแลนตามลำดับนี้:
+7. เสียบสายระหว่าง CORE-3560-1 กับ CORE-3560-2:
+	• เสียบสายแลน 2 เส้น ที่ทำ EtherChannel ไว้
+	• เช็กผล: พิมพ์ show etherchannel summary ต้องขึ้นสถานะ (SU) (ใช้งานได้ปกติ)
+8. เสียบสายจาก ACC-SW-1, 2, 3 ขึ้นไปหา CORE-3560-1 และ CORE-3560-2:
+	• ลากสายจาก Switch ลูกแต่ละตัว ขึ้นไปหา 3560 ตัวที่ 1 (1 เส้น) และตัวที่ 2 (1 เส้น) จนครบทั้ง 3 ตัว (รวม 6 เส้น)
+	• เช็กผล: พิมพ์ show spanning-tree บน Switch ลูก จะเห็นว่า สายฝั่งหนึ่งจะขึ้น FWD (เขียว) และอีกฝั่งจะขึ้น BLK (ส้ม) แยกตาม VLAN แปลว่าระบบกันลูปและแบ่งโหลดทำงานสมบูรณ์แล้ว
+
+เฟสที่ 3: ตั้งค่าพอร์ตฝั่งผู้ใช้งานและปิดพอร์ตว่าง
+
+9. ตั้งค่าพอร์ตฝั่ง Computer และ Server:
+	• บน ACC-SW-1, 2, 3: ตั้งพอร์ตที่เตรียมเสียบ Computer เป็น mode access, ใส่ VLAN (10, 20 หรือ 30) และเปิด spanning-tree portfast + bpduguard enable
+	• บนพอร์ตที่เตรียมเสียบ Server: ตั้งเป็น mode access, ใส่ vlan 40 และเปิด spanning-tree portfast
+10. ปิดพอร์ตที่ไม่ได้ใช้งาน (Blackhole):
+	• ใช้ interface range ครอบพอร์ตที่เหลือทั้งหมดบน Switch ทุกตัว ย้ายไป vlan 999 และสั่ง shutdown
+11. เซฟการตั้งค่าทุกตัว:
+	• พิมพ์ write memory (หรือ copy running-config startup-config) บน Switch ทั้ง 5 ตัว
+
+เฟสที่ 4: เสียบสาย Server & Computer และทดสอบระบบ
+
+12. เสียบสาย Server (VLAN 40):
+	• หากมี 2 พอร์ต ให้เสียบเข้า CORE-3560-1 และ CORE-3560-2 (ตั้ง NIC Teaming บน Server) แล้วตั้ง IP และ Gateway (Virtual IP ของ VLAN 40)
+13. เสียบสาย Computer ทั้ง 9 เครื่อง:
+	• เสียบเข้าพอร์ตที่ตั้งค่าไว้ตามแผนก (SALES, IT, ACCOUNTING) และตั้งค่า IP / Gateway ให้ตรงวง
+14. ทดสอบความทนทาน (Failover Test):
+	• ลอง Ping จาก Computer ไปหา Server
+	• ทดสอบ ถอดสาย Uplink 1 เส้น หรือ ปิดไฟ CORE-3560-1 ระบบจะต้องสะดุดแค่ 1–2 วินาทีแล้ว Ping กลับมาวิ่งต่อได้เองครับ

@@ -1,0 +1,63 @@
+สิ่งที่ทำไป
+vlan
+group lacp dot1q trunk ทุกอันที่มีคู่
+
+vlan
+    vlan [10]
+    name [name]
+    exit
+
+    ใส่ vlan ให้ etherchannel
+    interface range [f0/1-2] หรือ interface [f0/1,f0/2]
+    switchport mode access
+    switchport access vlan [10]
+    exit
+
+
+port-channel
+    เพิ่ม channel ให้ g0/1-2
+    interface range gigabitEthernet 0/1 - 2
+    channel-group 1 mode active
+    exit
+
+    ตั้งค่า channel 1 ให้เป็น dot1q(IEEE802.1q) เเละเป็นช่องชนิด trunk(เอาไว้ส่งข้อมูลระหว่าง switch โดยสามารถส่งหลาย vlan ได้)
+    interface port-channel 1
+    switchport trunk encapsulation dot1q //บางรุ่นไม่ต้องพิมเพราะมีเเค่ dot1q ไม่มีระบบอื่น
+    switchport mode trunk
+    
+    ตั้งค่า channel 1 ให้ vlan 999 เป็น vlan ของ switch นี้ถ้า dot1q ไม่ได้เเปะป้ายบอกว่าเป็นvlanไหนเเสดงว่าเป้ฯ 999เเละ ให้ผ่านทางได้เเค่ vlan10,20,30,40,99
+    switchport trunk native vlan 999
+    switchport trunk allowed vlan 10,20,30,40,99,999
+
+
+
+
+1. จุดที่ผิดร้ายแรง (ทำให้ EtherChannel และ Trunk พัง)
+
+• พอร์ตลูกถูกตั้งเป็น Access Mode (Fa0/1-6 และ Fa0/23-24):
+	• ใน Config ของคุณ พอร์ตลูกมีคำสั่ง switchport access vlan 99 และ switchport mode access ค้างอยู่ ในขณะที่ Port-channel 1-4 เป็น mode trunk
+	• ผลกระทบ: โหมดของพอร์ตลูกขัดแย้งกับตัวแม่ ทำให้ EtherChannel ไม่ยอมรวมสาย (พอร์ตจะติดสถานะ suspended หรือ down)
+	• วิธีแก้: ต้องลบคำสั่ง Access ออกจากพอร์ตลูกทั้งหมด และบังคับให้เป็น mode trunk (และ encapsulation dot1q) ให้ตรงกับ Port-channel
+
+2. จุดที่ยังทำไม่ครบตามโจทย์ (Task 2 – EtherChannel)
+
+ใน interface Port-channel 1 ถึง 4 คุณเปิดแค่ mode trunk แต่ ลืมเงื่อนไขบังคับอีก 2 ข้อของ Task 2:
+1. ขาด Native VLAN 999: ต้องเพิ่มคำสั่ง switchport trunk native vlan 999
+2. ขาด Allowed VLAN: โจทย์ระบุให้ผ่านได้เฉพาะ 10,20,30,40,99 ต้องเพิ่มคำสั่ง switchport trunk allowed vlan 10,20,30,40,99 (ไม่เช่นนั้นมันจะปล่อยผ่านทุก VLAN 1-4094)
+
+3. จุดที่ยังไม่ได้ทำในส่วนของ Spanning Tree (Task 3)
+
+• โหมด STP ยังเป็นแบบเก่า: ใน Config ขึ้นว่า spanning-tree mode pvst แต่โจทย์บังคับให้ใช้ Rapid PVST+ (spanning-tree mode rapid-pvst)
+• ยังไม่ได้กำหนด Root Bridge: ยังไม่มีคำสั่งตั้งให้ CORE1 เป็น Primary Root ของ VLAN 10, 30 และ Secondary Root ของ VLAN 20, 40
+
+4. จุดที่ทำเกิน/ผิดเงื่อนไขในพอร์ตที่ไม่ได้ใช้งาน (Task 4)
+
+• พอร์ต Fa0/7 - 22 และ Gi0/2: โจทย์สั่งให้ ปิด (Shutdown) และย้ายไป VLAN 999 แต่ใน Config ของคุณยังเปิดทิ้งไว้และอยู่ใน VLAN 1
+• (หมายเหตุ: พอร์ต Gi0/1 ที่คุณใส่ access vlan 40 ไว้ หากใช้ต่อกับ Server ตามโจทย์ก็ถือว่าถูกต้องครับ)
+
+แนวทางแก้ไขเบื้องต้นบน CORE1 (ทำตามลำดับนี้)
+
+1. เคลียร์พอร์ตลูกและตั้งค่า Port-channel ใหม่ให้ตรงกัน: เข้าไปที่ Fa0/1-6 และ Fa0/23-24 ใช้คำสั่ง no switchport access vlan 99 และ no switchport mode access จากนั้นตั้งค่าให้เป็น dot1q และ mode trunk เหมือนตัว Port-channel
+2. เติมเงื่อนไข Trunk ใน Port-channel 1-4: ใส่ switchport trunk native vlan 999 และ switchport trunk allowed vlan 10,20,30,40,99 ให้ครบทั้ง 4 กลุ่ม
+3. ปรับ STP และ Root Bridge: เปลี่ยนโหมดเป็น rapid-pvst และตั้งค่า Priority ของ VLAN 10, 30 (Primary) และ 20, 40 (Secondary)
+(ส่วนเรื่อง VLAN 10, 20, 30, 40, 99, 999 จะไม่โชว์ใน show running-config อยู่แล้ว ต้องเช็กด้วยคำสั่ง show vlan brief ครับ)
