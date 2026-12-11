@@ -1,5 +1,0 @@
-CORE1 เหลือเก็บตก G0/1,G0/2
-
-ตั้ง CORE2 ตาม CORE1 
-
-SW1,2,3 ตั้ง  BPDU Guard เเละ Port Security ด้วย
