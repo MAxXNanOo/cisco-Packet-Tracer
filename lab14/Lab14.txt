@@ -1,0 +1,131 @@
+Lab14
+
+-------------------
+
+อุปกรณ์						จำนวน
+Multilayer Switch 3560		2
+Access Switch 2960		3
+PC				12
+Server				2
+
+
+- CORE1 ↔ CORE2: EtherChannel LACP
+- CORE1 และ CORE2 ↔ SW1, SW2, SW3: Redundant Uplinks
+- PC ทั้งหมดเชื่อมต่อ Access Switch
+- Server ทั้งสองเชื่อมต่อ SW3
+
+
+VLAN	ชื่อ			Network			Gateway
+10	SALES			192.168.10.0/24		192.168.10.1
+20	IT			192.168.20.0/24		192.168.20.1
+30	ACCOUNTING		192.168.30.0/24		192.168.30.1
+40	SERVER			192.168.40.0/24		192.168.40.1
+99	MANAGEMENT		192.168.99.0/24		192.168.99.1
+999	NATIVE-BLACKHOLE	ไม่มี IP			ไม่มี
+
+
+- Web Server: 192.168.40.10
+- DNS Server: 192.168.40.20
+
+-------------------
+enable
+configure terminal
+vlan 10
+name SALES
+vlan 20
+name IT
+vlan 30
+name ACCOUNTING
+vlan 40
+name SERVER
+vlan 99
+name MANAGEMENT
+vlan 999
+name NATIVE-BLACKHOLE
+
+ตั้งค่าคู่ช่อง lacp
+interface Port-channel 2
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,40,99
+ no shutdown
+exit
+
+ตั้งค่าport
+interface range GigabitEthernet0/1 - 2
+ shutdown
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,40,99
+ channel-group 1 mode active
+ no shutdown
+exit
+
+
+ปิดที่ไม่ได้ใช้
+interface range f0/7-24
+ switchport access vlan 999
+ switchport mode access
+ shutdown
+exit
+
+
+#ตั้งค่า mode access vlan 10   PortFast, BPDU Guard และ Port Security
+interface gigabitEthernet 0/1
+ switchport mode access
+ switchport access vlan 10
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ switchport port-security
+ switchport port-security maximum 2
+ switchport port-security mac-address sticky
+ switchport port-security violation restrict
+exit
+
+
+
+
+#ตั้ง HSRP
+ip routing
+ interface vlan 99
+ ip address 192.168.99.2 255.255.255.0
+ standby 99 ip 192.168.99.1
+ standby 99 priority 110
+ standby 99 preempt
+ no shutdown
+exit
+
+
+
+#SVI เอาไว้ทำไรวะ
+! 1. เปิดโหมด Routing บน Multilayer Switch (ห้ามลืมเด็ดขาด)
+CORE1(config)# ip routing
+
+! 2. สร้าง SVI สำหรับแต่ละ VLAN
+CORE1(config)# interface vlan 10
+CORE1(config-if)# ip address 192.168.10.2 255.255.255.0
+CORE1(config-if)# no shutdown
+
+CORE1(config)# interface vlan 40
+CORE1(config-if)# ip address 192.168.40.2 255.255.255.0
+CORE1(config-if)# no shutdown
+
+
+#ACL เอาไว้ทำไรวะ
+ip access-list extended ACL-SALES-IN
+ ! 1. อนุญาต DNS (ต้องเปิดทั้ง UDP และ TCP พอร์ต 53)
+ permit udp 192.168.10.0 0.0.0.255 host 192.168.40.20 eq domain
+ permit tcp 192.168.10.0 0.0.0.255 host 192.168.40.20 eq domain
+ ! 2. อนุญาต HTTP ไปที่ Web Server
+ permit tcp 192.168.10.0 0.0.0.255 host 192.168.40.10 eq www
+ ! 3. บล็อกไม่ให้ไปแผนก IT (และแผนกอื่นที่ไม่ได้อนุญาต)
+ deny ip 192.168.10.0 0.0.0.255 192.168.20.0 0.0.0.255
+ ! 4. อนุญาตทราฟฟิกอื่นๆ ที่จำเป็น (เช่น Ping Gateway 192.168.10.1 สำหรับ TC02)
+ permit icmp 192.168.10.0 0.0.0.255 host 192.168.10.1
+
+! นำ ACL ไปผูกกับ SVI VLAN 10 (ต้องทำบนทั้ง CORE1 และ CORE2)
+interface vlan 10
+ ip access-group ACL-SALES-IN in
+
