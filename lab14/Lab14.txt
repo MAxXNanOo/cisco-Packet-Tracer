@@ -43,6 +43,17 @@ name MANAGEMENT
 vlan 999
 name NATIVE-BLACKHOLE
 
+
+
+ปิดทุก port ให้หมดไปก่อน
+interface range f0/1-24, g0/1-2
+ switchport access vlan 999
+ switchport mode access
+ shutdown
+exit
+
+
+
 ตั้งค่าคู่ช่อง lacp
 interface Port-channel 2
  switchport trunk encapsulation dot1q
@@ -52,7 +63,7 @@ interface Port-channel 2
  no shutdown
 exit
 
-ตั้งค่าport
+ตั้งค่าport tunk เเละเอาเข้า port-channel
 interface range GigabitEthernet0/1 - 2
  shutdown
  switchport trunk encapsulation dot1q
@@ -63,13 +74,6 @@ interface range GigabitEthernet0/1 - 2
  no shutdown
 exit
 
-
-ปิดที่ไม่ได้ใช้
-interface range f0/7-24
- switchport access vlan 999
- switchport mode access
- shutdown
-exit
 
 
 #ตั้งค่า mode access vlan 10   PortFast, BPDU Guard และ Port Security
@@ -84,6 +88,26 @@ interface gigabitEthernet 0/1
  switchport port-security violation restrict
 exit
 
+interface g
+ access
+ access vlan 10
+ PortFast ทำให้พอร์ตพร้อมส่งข้อมูลทันทีโดยข้ามช่วงรอของ STP
+ BPDU Guard ทำหน้าที่เป็นตัวกันชนถ้ามี Switch มาเสียบผิดช่อง
+ เปิดใช้งานฟีเจอร์ Port Security บนพอร์ตนั้น (พอร์ตต้องตั้งเป็น switchport mode access ก่อน) 
+ อนุญาตให้มี MAC Address ผ่านพอร์ตนี้ได้พร้อมกันสูงสุด 2 อุปกรณ์ 
+ ให้ Switch เรียนรู้ MAC Address แรก ๆ ที่ส่งข้อมูลเข้ามา แล้วเขียนเก็บลงใน running-config อัตโนมัติ
+ -เมื่อมี MAC Address ตัวที่ 3 โผล่เข้ามา จะทิ้งเฟรม (drop) ของเครื่องที่เกิน นับจำนวน violation และส่งแจ้งเตือน (syslog/SNMP trap) แต่พอร์ตยังคงเปิดให้ 2 เครื่องเดิมใช้งานต่อได้
+exit
+
+
+
+#rapid PVST+
+spanning-tree mode rapid-pvst
+
+
+#ตั้งค่า Root Brige
+spanning-tree vlan 10,30 root primary
+spanning-tree vlan 20,40 root secondary
 
 
 
@@ -101,16 +125,16 @@ exit
 
 #SVI เอาไว้ทำไรวะ
 ! 1. เปิดโหมด Routing บน Multilayer Switch (ห้ามลืมเด็ดขาด)
-CORE1(config)# ip routing
+ip routing
 
 ! 2. สร้าง SVI สำหรับแต่ละ VLAN
-CORE1(config)# interface vlan 10
-CORE1(config-if)# ip address 192.168.10.2 255.255.255.0
-CORE1(config-if)# no shutdown
+interface vlan 10
+ ip address 192.168.10.2 255.255.255.0
+ no shutdown
 
-CORE1(config)# interface vlan 40
-CORE1(config-if)# ip address 192.168.40.2 255.255.255.0
-CORE1(config-if)# no shutdown
+interface vlan 40
+ ip address 192.168.40.2 255.255.255.0
+ no shutdown
 
 
 #ACL เอาไว้ทำไรวะ
